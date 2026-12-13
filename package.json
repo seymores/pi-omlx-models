@@ -1,0 +1,18 @@
+{
+  "name": "pi-olmx-models",
+  "version": "0.1.0",
+  "description": "Dynamic model discovery for local oMLX servers in Pi",
+  "keywords": ["pi-package", "pi-extension", "omlx", "mlx", "apple-silicon"],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/seymores/pi-olmx-models.git"
+  },
+  "pi": {
+    "extensions": ["./extensions/omlx-models.ts"]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*"
+  }
+}
