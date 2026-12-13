@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.0] - 2026-12-13
+
+- Filter out draft/speculative-decoding helper models (e.g. DFlash drafters) and non-chat model types (embeddings, audio, markitdown, …) so only real chat models are registered. `-mtp` models are kept.
+- README: comparison with other oMLX packages.
+
 ## [0.2.0] - 2026-12-13
 
 - Read the API key automatically from oMLX's own config (`~/.omlx/settings.json`, `auth.api_key`); environment variables still override.

@@ -21,6 +21,7 @@ Requires a running oMLX server. No other setup.
 ## What it does
 
 - **Startup discovery** — when Pi starts (and whenever it refreshes model catalogs, e.g. opening `/model`), the extension fetches `{base URL}/models` from oMLX and registers every served model as a chat model.
+- **Helper filtering** — draft/speculative-decoding helpers (e.g. `...-Dflash2-...` draft models) and non-chat model types (embeddings, audio, markitdown, …) are filtered out, so only real chat models appear. `-mtp` models are kept: they're usually standalone chat models. oMLX's own `hide_helper_models` toggle also applies server-side; this filtering works regardless of it.
 - **Capability mapping** — models reporting `model_type: "vlm"` get image input; others get text-only. Context window comes from the server's `max_model_len`.
 - **Thinking levels** — each discovered model gets the oMLX-verified reasoning map: `off`, `low`, `medium`, `high`, `xhigh` (verified against oMLX's `reasoning_effort` chat-template handling; `minimal` and `max` are hidden). Models whose templates don't support these values fall back gracefully on the oMLX side.
 - **Offline fallback** — the discovered catalog is persisted to Pi's model store. If oMLX is down when Pi starts, the last known model list still works.
@@ -52,6 +53,20 @@ If oMLX has no API key configured and is bound to loopback only, it accepts unau
 - Discovery runs in the interactive TUI at startup. `pi --list-models` shows the persisted snapshot; `pi update --models` only refreshes Pi's own remote catalogs, not extension providers.
 - Cost is reported as $0 — local inference.
 - Provider id is `omlx`; models appear as `omlx/<model-id>`.
+
+## How this compares
+
+Other packages connect Pi to oMLX too. This one's angle is **zero configuration and small size**:
+
+| | pi-olmx-models | @rolemodel/pi-omlx | pi-omlx-picker | pi-omlx-discovery |
+|---|---|---|---|---|
+| API key setup | none — read from oMLX's own config | stored in `auth.json` | manual | never stored |
+| Works when oMLX is down | yes (persisted catalog) | — | — | — |
+| Multiple oMLX hosts | no (one server) | yes | no | no |
+| Status command | no | `/omlx-status` | no | no |
+| Size | ~6 KB | ~199 KB | ~61 KB | ~17 KB |
+
+If you need multi-host support or a status command, use `@rolemodel/pi-omlx`. If you want the simplest possible "my local oMLX models in `/model`, no setup" package, this is it.
 
 ## License
 

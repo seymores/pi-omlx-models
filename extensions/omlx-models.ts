@@ -73,10 +73,28 @@ const THINKING_LEVEL_MAP = {
 
 const COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
+// Chat-capable model types reported by oMLX. Everything else (markitdown,
+// audio_tts, embeddings, rerankers, ...) is not selectable as a chat model.
+const CHAT_MODEL_TYPES = new Set(["llm", "vlm"]);
+
+// Draft/speculative-decoding helpers that oMLX serves alongside a chat model
+// (e.g. "...-Dflash2-MLX-8bit" used as another model's dflash draft). They are
+// not meant to be picked as chat models. oMLX hides these itself when
+// model.hide_helper_models is on; this is a client-side fallback so filtering
+// works regardless of server config. Deliberately does NOT match "-mtp":
+// MTP models are often standalone chat models.
+const HELPER_NAME_PATTERN = /dflash|draft/i;
+
 interface OMLXModelEntry {
 	id: string;
 	model_type?: string;
 	max_model_len?: number;
+}
+
+function isChatModel(m: OMLXModelEntry): boolean {
+	if (m.model_type && !CHAT_MODEL_TYPES.has(m.model_type)) return false;
+	if (HELPER_NAME_PATTERN.test(m.id)) return false;
+	return true;
 }
 
 export default function (pi: ExtensionAPI) {
@@ -101,7 +119,8 @@ export default function (pi: ExtensionAPI) {
 				});
 				if (!res.ok) throw new Error(`oMLX /models returned HTTP ${res.status}`);
 				const body = (await res.json()) as { data?: OMLXModelEntry[] };
-				const discovered = (body.data ?? []).map((m) => ({
+				const chatModels = (body.data ?? []).filter(isChatModel);
+				const discovered = chatModels.map((m) => ({
 					type: "chat" as const,
 					id: m.id,
 					name: m.id,
