@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.0] - 2026-12-13
+
+- Read the API key automatically from oMLX's own config (`~/.omlx/settings.json`, `auth.api_key`); environment variables still override.
+- Build the base URL from oMLX's configured `server.host`/`server.port` (wildcard binds map to loopback).
+- Re-read the key on every discovery refresh.
+
 ## [0.1.0] - 2026-12-13
 
 - Initial release.

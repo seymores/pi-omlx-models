@@ -8,14 +8,55 @@
  * The discovered catalog is persisted to Pi's models store, so the last known
  * list still works when oMLX is down at startup.
  *
- * Config via environment:
- *   OMLX_BASE_URL  (default http://127.0.0.1:8000/v1)
- *   OMLX_API_KEY   (default "1234", the oMLX default)
+ * API key resolution order:
+ *   1. OMLX_API_KEY environment variable
+ *   2. auth.api_key from oMLX's own config (~/.omlx/settings.json)
+ *   3. "1234" (oMLX default)
+ *
+ * Base URL resolution order:
+ *   1. OMLX_BASE_URL environment variable
+ *   2. http://{server.host}:{server.port}/v1 from ~/.omlx/settings.json
+ *   3. http://127.0.0.1:8000/v1
+ *
+ * Note: the key used for chat requests is fixed when the extension loads.
+ * If you change the key in oMLX, restart Pi (or /reload) to pick it up.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
-const BASE_URL = process.env.OMXL_BASE_URL ?? "http://127.0.0.1:8000/v1";
-const API_KEY = process.env.OMXL_API_KEY ?? "1234";
+interface OMLXGlobalSettings {
+	server?: { host?: string; port?: number };
+	auth?: { api_key?: string };
+}
+
+function readOMlxSettings(): OMLXGlobalSettings {
+	try {
+		return JSON.parse(readFileSync(join(homedir(), ".omlx", "settings.json"), "utf8")) as OMLXGlobalSettings;
+	} catch {
+		return {};
+	}
+}
+
+function normalizeHost(host: string): string {
+	// A wildcard bind is not dialable; talk to loopback instead.
+	return host === "0.0.0.0" || host === "::" || host === "*" ? "127.0.0.1" : host;
+}
+
+function resolveBaseUrl(): string {
+	if (process.env.OMXL_BASE_URL) return process.env.OMXL_BASE_URL;
+	const { server } = readOMlxSettings();
+	if (server?.host && server?.port) return `http://${normalizeHost(server.host)}:${server.port}/v1`;
+	return "http://127.0.0.1:8000/v1";
+}
+
+function resolveApiKey(): string {
+	return process.env.OMXL_API_KEY ?? readOMlxSettings().auth?.api_key ?? "1234";
+}
+
+const BASE_URL = resolveBaseUrl();
+const API_KEY = resolveApiKey();
 
 // Verified against oMLX's reasoning_effort handling: "off" disables thinking,
 // low/medium/high/xhigh are native chat-template levels. Models whose templates
@@ -51,8 +92,11 @@ export default function (pi: ExtensionAPI) {
 				return (context.stored?.models as unknown[]) ?? [];
 			}
 			try {
+				// Re-read the key so discovery keeps working if oMLX's config changed
+				// since Pi started (chat requests still use the key from load time).
+				const apiKey = process.env.OMXL_API_KEY ?? readOMlxSettings().auth?.api_key ?? API_KEY;
 				const res = await fetch(`${BASE_URL}/models`, {
-					headers: { Authorization: `Bearer ${API_KEY}` },
+					headers: { Authorization: `Bearer ${apiKey}` },
 					signal: context.signal,
 				});
 				if (!res.ok) throw new Error(`oMLX /models returned HTTP ${res.status}`);

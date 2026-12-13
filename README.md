@@ -27,20 +27,25 @@ Requires a running oMLX server. No other setup.
 
 ## Configuration
 
-Environment variables (optional):
+Everything is auto-detected from oMLX's own config (`~/.omlx/settings.json`) — **no setup needed**:
+
+- **API key** is read from `auth.api_key`. When you set or change the key in the oMLX app, Pi picks it up on the next start (restart Pi or `/reload` after changing the key).
+- **Base URL** is built from `server.host` / `server.port` (wildcard binds like `0.0.0.0` are mapped to `127.0.0.1`).
+
+Environment variables override the detected values:
 
 | Variable | Default |
 |---|---|
-| `OMXL_BASE_URL` | `http://127.0.0.1:8000/v1` |
-| `OMXL_API_KEY` | `1234` (oMLX default) |
+| `OMXL_API_KEY` | `auth.api_key` from `~/.omlx/settings.json`, else `1234` |
+| `OMXL_BASE_URL` | `http://{server.host}:{server.port}/v1` from `~/.omlx/settings.json`, else `http://127.0.0.1:8000/v1` |
 
 Example:
 
 ```bash
-OMXL_BASE_URL=http://192.168.1.10:8000/v1 pi
+OMXL_BASE_URL=http://192.168.1.10:8000/v1 OMLX_API_KEY=secret pi
 ```
 
-If you set `OMXL_API_KEY`, oMLX must be configured to require an API key.
+If oMLX has no API key configured and is bound to loopback only, it accepts unauthenticated requests and any placeholder key works.
 
 ## Notes
 
