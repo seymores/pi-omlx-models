@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.2] - 2026-12-13
+
+Documentation only.
+
+- README rewritten for the 0.5.x behaviour: both endpoints (`/v1/models` for ids and
+  `/v1/models/status` for metadata), per-model thinking levels, real limits, and what
+  discovery deliberately does *not* do.
+- Added an honest table of what persisting the catalog buys when oMLX is down.
+- Added key precedence, `models.json` per-model tuning, version pinning, and a short
+  development section.
+- Comparison table reduced to facts taken from each package's published description, with
+  only pi-lmstudio read in source. Unverified "refreshes while Pi runs" row removed.
+
 ## [0.5.1] - 2026-12-13
 
 Documentation only. The persisted catalog was described as "works when oMLX is down",
