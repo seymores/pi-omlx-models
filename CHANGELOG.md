@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1] - 2026-12-13
+
+Documentation only. The persisted catalog was described as "works when oMLX is down",
+which overstates it: no client can chat while the server is down. What persistence
+actually provides is a correct `ECONNREFUSED` instead of "model not found", stable model
+ids for session resume, and a model already selected once oMLX finishes auto-starting.
+
 ## [0.5.0] - 2026-12-13
 
 Uses oMLX's richer status endpoint for per-model metadata instead of guessing.

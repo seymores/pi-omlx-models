@@ -25,7 +25,7 @@ Requires a running oMLX server. No other setup.
 - **Capability mapping** — models reporting `model_type: "vlm"` get image input; others get text-only. Context window comes from the server's `max_model_len`.
 - **Thinking levels** — taken from the server: `/v1/models/status` reports the levels each model's chat template actually renders (e.g. `off`/`low`/`high`/`xhigh`), and only those are offered. Levels a model doesn't support are hidden rather than silently remapped by oMLX. Servers without that endpoint fall back to the verified static map (`off`, `low`, `medium`, `high`, `xhigh`).
 - **Accurate limits** — context window and output limit come from the server per model (`max_context_window`, `max_tokens`), clamped so the output limit never exceeds the context.
-- **Offline fallback** — the discovered catalog is persisted to Pi's model store. If oMLX is down when Pi starts, the last known model list still works.
+- **Useful failure when oMLX is down** — the discovered catalog is persisted to Pi's model store. You cannot chat while the server is down (nothing can), but the model ids keep resolving: you get `Connection error: ECONNREFUSED` instead of "model not found", sessions resume with the same model selected, and a model is already chosen when oMLX finishes auto-starting.
 - **Fast and quiet** — discovery has its own 4s deadline (an unreachable LAN host otherwise stalls a catalog refresh for Pi's full 15s timeout), shares one in-flight request between startup and `/model`, and stays silent when the server simply isn't running.
 
 ## Configuration
@@ -75,7 +75,7 @@ Other packages connect Pi to oMLX too. This one's angle is **zero configuration 
 | | pi-omlx-models | @rolemodel/pi-omlx | pi-omlx-picker | pi-omlx-discovery |
 |---|---|---|---|---|
 | API key setup | none — read from oMLX's own config, per request | stored in `auth.json` | manual | never stored |
-| Works when oMLX is down | yes (persisted catalog) | — | — | — |
+| Works when oMLX is down | model list + clear "connection refused" (can't chat either way) | models vanish | models vanish | models vanish |
 | Multiple oMLX hosts | no (one server) | yes | no | no |
 | Status command | no | `/omlx-status` | no | no |
 | Size | ~14 KB | ~199 KB | ~61 KB | ~17 KB |
