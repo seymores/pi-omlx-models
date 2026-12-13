@@ -1,19 +1,19 @@
-# pi-olmx-models
+# pi-omlx-models
 
-Dynamic model discovery for [oMLX](https://omlx.ai) servers in [Pi](https://github.com/earendil-works/pi).
+Dynamic model discovery for [oMLX](https://omlx.ai) servers in [Pi](https://pi.dev/).
 
 Instead of hand-maintaining an `omlx` provider entry in `~/.pi/agent/models.json` every time you load or unload a model, this extension registers the `omlx` provider and queries the server's `GET /v1/models` endpoint at startup. Every model oMLX is serving becomes selectable in `/model` automatically.
 
 ## Install
 
 ```bash
-pi install git:github.com/seymores/pi-olmx-models
+pi install git:github.com/seymores/pi-omlx-models
 ```
 
 Or try it once without installing:
 
 ```bash
-pi -e git:github.com/seymores/pi-olmx-models
+pi -e git:github.com/seymores/pi-omlx-models
 ```
 
 Requires a running oMLX server. No other setup.
@@ -58,7 +58,7 @@ If oMLX has no API key configured and is bound to loopback only, it accepts unau
 
 Other packages connect Pi to oMLX too. This one's angle is **zero configuration and small size**:
 
-| | pi-olmx-models | @rolemodel/pi-omlx | pi-omlx-picker | pi-omlx-discovery |
+| | pi-omlx-models | @rolemodel/pi-omlx | pi-omlx-picker | pi-omlx-discovery |
 |---|---|---|---|---|
 | API key setup | none — read from oMLX's own config | stored in `auth.json` | manual | never stored |
 | Works when oMLX is down | yes (persisted catalog) | — | — | — |
