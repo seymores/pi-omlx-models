@@ -36,7 +36,7 @@ Environment variables override the detected values:
 
 | Variable | Default |
 |---|---|
-| `OMXL_API_KEY` | `auth.api_key` from `~/.omlx/settings.json`, else `1234` |
+| `OMXL_API_KEY` | `auth.api_key` from `~/.omlx/settings.json` |
 | `OMXL_BASE_URL` | `http://{server.host}:{server.port}/v1` from `~/.omlx/settings.json`, else `http://127.0.0.1:8000/v1` |
 
 Example:
