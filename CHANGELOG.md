@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.4.0] - 2026-12-13
+
+Reworked to follow Pi's provider best practices (the shape of Pi's own llama.cpp
+provider) and to fix the inefficiencies of the 0.3.0 implementation.
+
+- Registers a **native provider** via `createProvider`, so Pi handles catalog restore,
+  generation-checked publishing, and unknown-type filtering. The hand-rolled
+  cache/restore/abort logic is gone.
+- **API key is resolved per request** instead of once at load, so a key rotated in the
+  oMLX app works without restarting Pi.
+- **Fixed precedence bug**: a credential stored in `auth.json` silently shadowed the key
+  from `~/.omlx/settings.json`, so a rotated key would 401 forever. oMLX's own config now
+  outranks a stored credential for the local server.
+- **Bounded discovery**: own 4s deadline (`OMLX_TIMEOUT_MS`). An unreachable LAN host used
+  to stall a catalog refresh for the caller's full 15s timeout.
+- **Single-flight discovery**: startup and `/model` share one request instead of fetching twice.
+- **Distinguishes failure kinds**: unreachable server keeps the cached catalog quietly; HTTP
+  401/403 is surfaced instead of being mistaken for an offline server.
+- **Explicit `compat`**: sends `max_tokens` (not the autodetected `max_completion_tokens`),
+  drops `store` support, keeps `reasoning_effort` on.
+- **Output limit** from oMLX's `sampling.max_tokens`, clamped to each model's context window,
+  instead of a hardcoded 32768.
+- No file I/O at module load; oMLX settings are read lazily and cached for 1s.
+- `authHeader` crash risk removed (an empty key no longer throws at registration).
+- Added `OMLX_DEBUG` logging and a `vision` label on VLM entries.
+
 ## [0.3.0] - 2026-12-13
 
 - Filter out draft/speculative-decoding helper models (e.g. DFlash drafters) and non-chat model types (embeddings, audio, markitdown, …) so only real chat models are registered. `-mtp` models are kept.

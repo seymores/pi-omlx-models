@@ -25,34 +25,47 @@ Requires a running oMLX server. No other setup.
 - **Capability mapping** — models reporting `model_type: "vlm"` get image input; others get text-only. Context window comes from the server's `max_model_len`.
 - **Thinking levels** — each discovered model gets the oMLX-verified reasoning map: `off`, `low`, `medium`, `high`, `xhigh` (verified against oMLX's `reasoning_effort` chat-template handling; `minimal` and `max` are hidden). Models whose templates don't support these values fall back gracefully on the oMLX side.
 - **Offline fallback** — the discovered catalog is persisted to Pi's model store. If oMLX is down when Pi starts, the last known model list still works.
+- **Fast and quiet** — discovery has its own 4s deadline (an unreachable LAN host otherwise stalls a catalog refresh for Pi's full 15s timeout), shares one in-flight request between startup and `/model`, and stays silent when the server simply isn't running.
 
 ## Configuration
 
 Everything is auto-detected from oMLX's own config (`~/.omlx/settings.json`) — **no setup needed**:
 
-- **API key** is read from `auth.api_key`. When you set or change the key in the oMLX app, Pi picks it up on the next start (restart Pi or `/reload` after changing the key).
+- **API key** is read from `auth.api_key`, resolved on every request, so a key rotated in the oMLX app is picked up without restarting Pi.
 - **Base URL** is built from `server.host` / `server.port` (wildcard binds like `0.0.0.0` are mapped to `127.0.0.1`).
+- **Output limit** comes from `sampling.max_tokens`, clamped to each model's context window.
+
+Key precedence:
+
+1. `OMLX_API_KEY`
+2. `auth.api_key` from `~/.omlx/settings.json` (when talking to the local server)
+3. a credential stored with `/login omlx` (for remote servers, whose config isn't readable locally)
+4. a placeholder — a keyless loopback oMLX ignores the header
+
+oMLX's config deliberately outranks a stored credential: otherwise a key saved earlier would silently shadow a key you just changed in the oMLX app. Use `pi auth logout omlx` to clear one.
 
 Environment variables override the detected values:
 
 | Variable | Default |
 |---|---|
-| `OMXL_API_KEY` | `auth.api_key` from `~/.omlx/settings.json` |
-| `OMXL_BASE_URL` | `http://{server.host}:{server.port}/v1` from `~/.omlx/settings.json`, else `http://127.0.0.1:8000/v1` |
+| `OMLX_BASE_URL` | `http://{server.host}:{server.port}/v1` from `~/.omlx/settings.json`, else `http://127.0.0.1:8000/v1` |
+| `OMLX_API_KEY` | `auth.api_key` from `~/.omlx/settings.json` |
+| `OMLX_TIMEOUT_MS` | `4000` — discovery deadline |
+| `OMLX_DEBUG` | unset — set to log discovery decisions to stderr |
 
 Example:
 
 ```bash
-OMXL_BASE_URL=http://192.168.1.10:8000/v1 OMLX_API_KEY=secret pi
+OMLX_BASE_URL=http://192.168.1.10:8000/v1 OMLX_API_KEY=secret pi
 ```
-
-If oMLX has no API key configured and is bound to loopback only, it accepts unauthenticated requests and any placeholder key works.
 
 ## Notes
 
 - Discovery runs in the interactive TUI at startup. `pi --list-models` shows the persisted snapshot; `pi update --models` only refreshes Pi's own remote catalogs, not extension providers.
+- Failures that mean "oMLX isn't running" (connection refused, DNS, timeout) keep the cached catalog and stay quiet. An HTTP rejection (401/403) is surfaced instead, so a bad key isn't mistaken for an offline server.
+- `pi auth check --provider omlx` reports the provider as unknown: the `pi auth` command doesn't load extensions. Use `pi --list-models`, or run Pi with `OMLX_DEBUG=1`, to check the wiring.
 - Cost is reported as $0 — local inference.
-- Provider id is `omlx`; models appear as `omlx/<model-id>`.
+- Provider id is `omlx`; models appear as `omlx/<model-id>`, vision models are labelled `vision`.
 
 ## How this compares
 
@@ -60,11 +73,11 @@ Other packages connect Pi to oMLX too. This one's angle is **zero configuration 
 
 | | pi-omlx-models | @rolemodel/pi-omlx | pi-omlx-picker | pi-omlx-discovery |
 |---|---|---|---|---|
-| API key setup | none — read from oMLX's own config | stored in `auth.json` | manual | never stored |
+| API key setup | none — read from oMLX's own config, per request | stored in `auth.json` | manual | never stored |
 | Works when oMLX is down | yes (persisted catalog) | — | — | — |
 | Multiple oMLX hosts | no (one server) | yes | no | no |
 | Status command | no | `/omlx-status` | no | no |
-| Size | ~6 KB | ~199 KB | ~61 KB | ~17 KB |
+| Size | ~12 KB | ~199 KB | ~61 KB | ~17 KB |
 
 If you need multi-host support or a status command, use `@rolemodel/pi-omlx`. If you want the simplest possible "my local oMLX models in `/model`, no setup" package, this is it.
 
