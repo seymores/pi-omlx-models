@@ -21,9 +21,10 @@ Requires a running oMLX server. No other setup.
 ## What it does
 
 - **Startup discovery** — when Pi starts (and whenever it refreshes model catalogs, e.g. opening `/model`), the extension fetches `{base URL}/models` from oMLX and registers every served model as a chat model.
-- **Helper filtering** — draft/speculative-decoding helpers (e.g. `...-Dflash2-...` draft models) and non-chat model types (embeddings, audio, markitdown, …) are filtered out, so only real chat models appear. `-mtp` models are kept: they're usually standalone chat models. oMLX's own `hide_helper_models` toggle also applies server-side; this filtering works regardless of it.
+- **Helper filtering** — helpers are detected from the server's own `is_helper` flag, and models you hid in oMLX (`is_hidden`) stay hidden. Draft/speculative-decoding helpers (e.g. `...-Dflash2-...`) and non-chat model types (embeddings, audio, markitdown, …) never appear. `-mtp` models are kept: they're usually standalone chat models.
 - **Capability mapping** — models reporting `model_type: "vlm"` get image input; others get text-only. Context window comes from the server's `max_model_len`.
-- **Thinking levels** — each discovered model gets the oMLX-verified reasoning map: `off`, `low`, `medium`, `high`, `xhigh` (verified against oMLX's `reasoning_effort` chat-template handling; `minimal` and `max` are hidden). Models whose templates don't support these values fall back gracefully on the oMLX side.
+- **Thinking levels** — taken from the server: `/v1/models/status` reports the levels each model's chat template actually renders (e.g. `off`/`low`/`high`/`xhigh`), and only those are offered. Levels a model doesn't support are hidden rather than silently remapped by oMLX. Servers without that endpoint fall back to the verified static map (`off`, `low`, `medium`, `high`, `xhigh`).
+- **Accurate limits** — context window and output limit come from the server per model (`max_context_window`, `max_tokens`), clamped so the output limit never exceeds the context.
 - **Offline fallback** — the discovered catalog is persisted to Pi's model store. If oMLX is down when Pi starts, the last known model list still works.
 - **Fast and quiet** — discovery has its own 4s deadline (an unreachable LAN host otherwise stalls a catalog refresh for Pi's full 15s timeout), shares one in-flight request between startup and `/model`, and stays silent when the server simply isn't running.
 
@@ -77,7 +78,7 @@ Other packages connect Pi to oMLX too. This one's angle is **zero configuration 
 | Works when oMLX is down | yes (persisted catalog) | — | — | — |
 | Multiple oMLX hosts | no (one server) | yes | no | no |
 | Status command | no | `/omlx-status` | no | no |
-| Size | ~12 KB | ~199 KB | ~61 KB | ~17 KB |
+| Size | ~14 KB | ~199 KB | ~61 KB | ~17 KB |
 
 If you need multi-host support or a status command, use `@rolemodel/pi-omlx`. If you want the simplest possible "my local oMLX models in `/model`, no setup" package, this is it.
 

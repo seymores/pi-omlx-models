@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.5.0] - 2026-12-13
+
+Uses oMLX's richer status endpoint for per-model metadata instead of guessing.
+
+- **Thinking levels come from the server.** `/v1/models/status` reports
+  `reasoning_levels`, the levels each model's chat template actually renders, and only
+  those are offered. Previously every model advertised `medium`, which oMLX silently
+  remapped to `high` for Qwen4 — an offered level that did nothing distinct.
+- **Helper detection uses `is_helper`** from the server instead of a model-name pattern.
+  Models hidden in oMLX (`is_hidden`) are skipped too.
+- **Per-model limits**: context window from `max_context_window`/`model_context_length`
+  and the output limit from the model's own `max_tokens`.
+- Non-reasoning models are now reported as `reasoning: false` instead of advertising
+  thinking levels they don't have.
+- Graceful degradation: if `/v1/models/status` is missing (older server) or rejected
+  (inference-only key), discovery continues with `/v1/models` and the static level map.
+  The model list stays authoritative for accepted ids, so aliases are preserved.
+
 ## [0.4.0] - 2026-12-13
 
 Reworked to follow Pi's provider best practices (the shape of Pi's own llama.cpp

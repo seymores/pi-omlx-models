@@ -47,6 +47,19 @@ interface OMLXModelEntry {
 	max_model_len?: number;
 }
 
+/** The subset of `/v1/models/status` this extension reads. */
+interface StatusEntry {
+	id: string;
+	model_type?: string;
+	is_helper?: boolean;
+	is_hidden?: boolean;
+	max_context_window?: number;
+	model_context_length?: number;
+	max_tokens?: number;
+	/** Levels the model's chat template actually renders, e.g. ["off","low","high","xhigh"]. */
+	reasoning_levels?: string[] | null;
+}
+
 // Chat-capable model types reported by oMLX. Everything else (markitdown,
 // audio_tts, embeddings, rerankers, …) is not selectable as a chat model.
 const CHAT_MODEL_TYPES = new Set(["llm", "vlm"]);
@@ -58,8 +71,9 @@ const CHAT_MODEL_TYPES = new Set(["llm", "vlm"]);
 const HELPER_NAME_PATTERN = /dflash|draft/i;
 
 // Verified against oMLX's reasoning_effort handling: "off" disables thinking,
-// low/medium/high/xhigh are native chat-template levels.
-const THINKING_LEVEL_MAP = {
+// low/medium/high/xhigh are native chat-template levels. Used only when the
+// server cannot report per-model `reasoning_levels`.
+const FALLBACK_THINKING_MAP: Record<string, string | null> = {
 	off: "off",
 	minimal: null,
 	low: "low",
@@ -192,12 +206,54 @@ function isChatModel(entry: OMLXModelEntry): boolean {
 	return !HELPER_NAME_PATTERN.test(entry.id);
 }
 
-function toPiModel(entry: OMLXModelEntry, baseUrl: string, maxTokens: number) {
-	const vision = entry.model_type === "vlm";
+/** Every Pi thinking level, in order. */
+const PI_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+/**
+ * Thinking support for one model.
+ *
+ * `/v1/models/status` reports the levels a model's chat template actually
+ * renders (`reasoning_levels`), which is authoritative: sending a level the
+ * template does not know makes oMLX silently fall back to a nearby one, so an
+ * offered-but-unsupported level would be a lie. Levels absent from the map are
+ * hidden from `/thinking`, hence the explicit `null`s.
+ *
+ * Without status data (older server, restricted key) the verified static map
+ * is used instead.
+ */
+function thinkingFor(rich: StatusEntry | undefined): {
+	reasoning: boolean;
+	thinkingLevelMap?: Record<string, string | null>;
+} {
+	const levels = rich?.reasoning_levels;
+	if (!Array.isArray(levels)) return { reasoning: true, thinkingLevelMap: FALLBACK_THINKING_MAP };
+	// No levels at all, or nothing that turns thinking on: not a reasoning model.
+	if (!levels.some((level) => level !== "off")) return { reasoning: false };
+	const thinkingLevelMap: Record<string, string | null> = {};
+	for (const level of PI_LEVELS) thinkingLevelMap[level] = levels.includes(level) ? level : null;
+	return { reasoning: true, thinkingLevelMap };
+}
+
+function positiveInteger(value: unknown): number | undefined {
+	return Number.isSafeInteger(value) && (value as number) > 0 ? (value as number) : undefined;
+}
+
+function toPiModel(
+	entry: OMLXModelEntry,
+	rich: StatusEntry | undefined,
+	baseUrl: string,
+	fallbackMaxTokens: number,
+) {
+	const modelType = rich?.model_type ?? entry.model_type;
+	const vision = modelType === "vlm";
+	// Prefer what the server reports for the loaded/configured model.
 	const contextWindow =
-		Number.isSafeInteger(entry.max_model_len) && (entry.max_model_len as number) > 0
-			? (entry.max_model_len as number)
-			: DEFAULT_CONTEXT_WINDOW;
+		positiveInteger(rich?.max_context_window) ??
+		positiveInteger(rich?.model_context_length) ??
+		positiveInteger(entry.max_model_len) ??
+		DEFAULT_CONTEXT_WINDOW;
+	const maxTokens = positiveInteger(rich?.max_tokens) ?? fallbackMaxTokens;
+	const thinking = thinkingFor(rich);
 	return {
 		type: "chat" as const,
 		id: entry.id,
@@ -206,8 +262,8 @@ function toPiModel(entry: OMLXModelEntry, baseUrl: string, maxTokens: number) {
 		provider: PROVIDER_ID,
 		baseUrl,
 		input: (vision ? ["text", "image"] : ["text"]) as ("text" | "image")[],
-		reasoning: true,
-		thinkingLevelMap: THINKING_LEVEL_MAP,
+		reasoning: thinking.reasoning,
+		...(thinking.thinkingLevelMap && { thinkingLevelMap: thinking.thinkingLevelMap }),
 		cost: COST,
 		contextWindow,
 		// Never advertise more output than the model can hold.
@@ -217,15 +273,48 @@ function toPiModel(entry: OMLXModelEntry, baseUrl: string, maxTokens: number) {
 	};
 }
 
-/** One in-flight discovery per server, so startup and /model never double-fetch. */
-const inflight = new Map<string, Promise<OMLXModelEntry[]>>();
+interface Catalog {
+	models: OMLXModelEntry[];
+	/** Per-model metadata from `/v1/models/status`; undefined when that endpoint is unavailable. */
+	status?: Map<string, StatusEntry>;
+}
 
-async function fetchCatalog(baseUrl: string, apiKey: string, signal: AbortSignal): Promise<OMLXModelEntry[]> {
-	const url = `${baseUrl}/models`;
-	const res = await fetch(url, {
+/** One in-flight discovery per server, so startup and /model never double-fetch. */
+const inflight = new Map<string, Promise<Catalog>>();
+
+function request(baseUrl: string, path: string, apiKey: string, signal: AbortSignal): Promise<Response> {
+	return fetch(`${baseUrl}${path}`, {
 		headers: { Authorization: `Bearer ${apiKey}` },
 		signal: AbortSignal.any([signal, discoveryTimeout()]),
 	});
+}
+
+/**
+ * `/v1/models/status` carries `is_helper`, `is_hidden`, `reasoning_levels` and
+ * per-model limits. It is optional: older servers lack it and a restricted
+ * (inference-only) key may be rejected by it, neither of which should break
+ * discovery.
+ */
+async function fetchStatus(
+	baseUrl: string,
+	apiKey: string,
+	signal: AbortSignal,
+): Promise<Map<string, StatusEntry> | undefined> {
+	const res = await request(baseUrl, "/models/status", apiKey, signal);
+	if (!res.ok) {
+		debug(`/v1/models/status unavailable (HTTP ${res.status}); using basic metadata`);
+		return undefined;
+	}
+	const body = (await res.json()) as { models?: StatusEntry[] };
+	if (!Array.isArray(body.models)) return undefined;
+	return new Map(body.models.map((entry) => [entry.id, entry]));
+}
+
+async function fetchCatalog(baseUrl: string, apiKey: string, signal: AbortSignal): Promise<Catalog> {
+	const url = `${baseUrl}/models`;
+	// The model list is authoritative for which ids requests accept; status only
+	// enriches it, so a status failure must never fail discovery.
+	const res = await request(baseUrl, "/models", apiKey, signal);
 	if (res.status === 401 || res.status === 403) {
 		throw new Error(
 			`oMLX rejected the API key (HTTP ${res.status}). Update ~/.omlx/settings.json or OMLX_API_KEY.`,
@@ -237,16 +326,24 @@ async function fetchCatalog(baseUrl: string, apiKey: string, signal: AbortSignal
 	if (!res.ok) throw new Error(`oMLX /models returned HTTP ${res.status}`);
 	const body = (await res.json()) as { data?: OMLXModelEntry[] };
 	if (!Array.isArray(body.data)) throw new Error("oMLX /models returned an unexpected payload");
-	return body.data;
+
+	let status: Map<string, StatusEntry> | undefined;
+	try {
+		status = await fetchStatus(baseUrl, apiKey, signal);
+	} catch (error) {
+		if (signal.aborted) throw error;
+		if (!isServerUnreachable(error)) debug(`status metadata skipped: ${String(error)}`);
+	}
+	return { models: body.data, status };
 }
 
-function discover(baseUrl: string, apiKey: string, signal: AbortSignal): Promise<OMLXModelEntry[]> {
+function discover(baseUrl: string, apiKey: string, signal: AbortSignal): Promise<Catalog> {
 	const key = `${baseUrl}\u0000${apiKey}`;
 	const pending = inflight.get(key);
 	if (pending) return pending;
-	const request = fetchCatalog(baseUrl, apiKey, signal).finally(() => inflight.delete(key));
-	inflight.set(key, request);
-	return request;
+	const fetched = fetchCatalog(baseUrl, apiKey, signal).finally(() => inflight.delete(key));
+	inflight.set(key, fetched);
+	return fetched;
 }
 
 export default async function (pi: ExtensionAPI) {
@@ -305,7 +402,7 @@ export default async function (pi: ExtensionAPI) {
 				})`,
 			);
 
-			let catalog: OMLXModelEntry[];
+			let catalog: Catalog;
 			try {
 				catalog = await discover(currentBaseUrl, apiKey, context.signal);
 			} catch (error) {
@@ -318,17 +415,27 @@ export default async function (pi: ExtensionAPI) {
 			}
 			if (context.signal.aborted) return [];
 
-			const chat = catalog.filter(isChatModel);
-			debug(`oMLX at ${currentBaseUrl}: ${catalog.length} served, ${chat.length} chat`);
-
 			const seen = new Set<string>();
-			const models = chat
+			const models = catalog.models
 				.filter((entry) => {
 					if (seen.has(entry.id)) return false;
 					seen.add(entry.id);
-					return true;
+					const rich = catalog.status?.get(entry.id);
+					// Ground truth when the server reports it; the name pattern is only
+					// a fallback for servers without /v1/models/status.
+					if (rich) {
+						if (rich.is_hidden || rich.is_helper) return false;
+						const type = rich.model_type ?? entry.model_type;
+						return !type || CHAT_MODEL_TYPES.has(type);
+					}
+					return isChatModel(entry);
 				})
-				.map((entry) => toPiModel(entry, currentBaseUrl, maxTokens));
+				.map((entry) => toPiModel(entry, catalog.status?.get(entry.id), currentBaseUrl, maxTokens));
+
+			debug(
+				`oMLX at ${currentBaseUrl}: ${catalog.models.length} served, ${models.length} chat` +
+					(catalog.status ? " (rich metadata)" : " (basic metadata)"),
+			);
 
 			// Nothing to offer and nothing cached: keep whatever the store had
 			// instead of persisting an empty catalog.
